@@ -12,7 +12,8 @@ from fastapi.responses import StreamingResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, EmailStr, Field
 from starlette.concurrency import run_in_threadpool
-
+from backend.observability.metrics import MetricsMiddleware
+from prometheus_client import make_asgi_app
 try:
 	from backend.rag.study_materials import (
 		NoStudyContextError,
@@ -131,6 +132,7 @@ def create_app() -> FastAPI:
 		version="1.1.0",
 		lifespan=app_lifespan,
 	)
+	app.add_middleware(MetricsMiddleware)
 
 	app.add_middleware(
 		CORSMiddleware,
@@ -139,6 +141,8 @@ def create_app() -> FastAPI:
 		allow_methods=["*"],
 		allow_headers=["*"],
 	)
+	metrics_app = make_asgi_app()
+	app.mount("/metrics",metrics_app)
 
 	@app.get("/health")
 	async def health() -> dict[str, str]:
