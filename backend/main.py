@@ -12,8 +12,15 @@ from fastapi.responses import StreamingResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, EmailStr, Field
 from starlette.concurrency import run_in_threadpool
-from backend.observability.metrics import MetricsMiddleware
 from prometheus_client import make_asgi_app
+
+try:
+	from backend.llm_clients import DEFAULT_LLM_MODEL
+	from backend.observability.metrics import MetricsMiddleware, observe_llm_time_to_first_token
+except ImportError:
+	from llm_clients import DEFAULT_LLM_MODEL
+	from observability.metrics import MetricsMiddleware, observe_llm_time_to_first_token
+
 try:
 	from backend.rag.study_materials import (
 		NoStudyContextError,
@@ -262,7 +269,7 @@ def create_app() -> FastAPI:
 		user_id = _register_user_or_raise(username=username, email=email, password=request.password)
 		token = _create_access_token(user_id=user_id, email=email)
 		_set_auth_cookie(response, token)
-		return {"message": "Account created", "user_id": user_id}
+		return {"message": "Account created", "user_id": user_id,"token":token}
 
 	@app.post("/auth/login")
 	async def login(
@@ -277,7 +284,7 @@ def create_app() -> FastAPI:
 		user_id = _verify_login_or_raise(email=email, password=password)
 		token = _create_access_token(user_id=user_id, email=email)
 		_set_auth_cookie(response, token)
-		return {"message": "Login successful"}
+		return {"message": "Login successful","token":token}
 
 	@app.post("/auth/logout")
 	async def logout(response: Response) -> dict[str, str]:
@@ -390,7 +397,10 @@ def create_app() -> FastAPI:
 							"question": prompt,
 							"context": compiled["context"],
 						}
-						async for chunk in generation_chain.astream(chain_input):
+						async for chunk in observe_llm_time_to_first_token(
+							generation_chain.astream(chain_input),
+							model=DEFAULT_LLM_MODEL,
+						):
 							token = str(chunk)
 							assistant_response += token
 							event = {"type": "token", "token": token}

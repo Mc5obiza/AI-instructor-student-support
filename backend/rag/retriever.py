@@ -1,12 +1,18 @@
 from __future__ import annotations
 
 import re
+import time
 from collections import Counter, defaultdict
 from math import log
 from typing import Any
 
 from langchain_core.documents import Document
 from langchain_core.tools import tool
+
+try:
+	from backend.observability.metrics import CHROMA_REQUEST_DURATION
+except ImportError:
+	from observability.metrics import CHROMA_REQUEST_DURATION
 
 
 def query_collection(
@@ -23,10 +29,13 @@ def query_collection(
 	if where is not None:
 		query_kwargs["where"] = where
 
+	start_time = time.perf_counter()
 	try:
 		result = collection.query(**query_kwargs)
 	except Exception:
 		return []
+	finally:
+		CHROMA_REQUEST_DURATION.labels(operation="query").observe(time.perf_counter() - start_time)
 	documents = result.get("documents", [[]])[0]
 	metadatas = result.get("metadatas", [[]])[0]
 	return [
@@ -97,7 +106,11 @@ def document_key(doc: Document) -> str:
 def get_collection_documents(collection: Any, where: dict[str, Any] | None = None) -> list[Document]:
 	"""Load all documents for a collection, optionally filtering by metadata."""
 	try:
-		result = collection.get(include=["documents", "metadatas"])
+		start_time = time.perf_counter()
+		try:
+			result = collection.get(include=["documents", "metadatas"])
+		finally:
+			CHROMA_REQUEST_DURATION.labels(operation="get").observe(time.perf_counter() - start_time)
 		documents = result.get("documents", [])
 		metadatas = result.get("metadatas", [])
 		if documents and isinstance(documents[0], list):

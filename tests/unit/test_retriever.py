@@ -78,6 +78,31 @@ def test_query_collection_maps_documents_and_applies_filter() -> None:
     assert collection.query_calls[0]["where"] == {"course": "statistics"}
 
 
+def test_chroma_operations_record_duration_by_operation(monkeypatch: pytest.MonkeyPatch) -> None:
+    class RecordingHistogram:
+        def __init__(self) -> None:
+            self.observations: list[tuple[str, float]] = []
+            self.operation = ""
+
+        def labels(self, *, operation: str) -> "RecordingHistogram":
+            self.operation = operation
+            return self
+
+        def observe(self, duration: float) -> None:
+            self.observations.append((self.operation, duration))
+
+    histogram = RecordingHistogram()
+    monkeypatch.setattr(retriever, "CHROMA_REQUEST_DURATION", histogram)
+    clock_values = iter([1.0, 1.25, 2.0, 2.75])
+    monkeypatch.setattr(retriever.time, "perf_counter", lambda: next(clock_values))
+    collection = FakeCollection([make_document("Mean is the average.")])
+
+    retriever.query_collection(collection, "mean", 1)
+    retriever.get_collection_documents(collection)
+
+    assert histogram.observations == [("query", 0.25), ("get", 0.75)]
+
+
 def test_query_collection_returns_empty_on_vector_store_error() -> None:
     class BrokenCollection:
         def query(self, **_: Any) -> None:

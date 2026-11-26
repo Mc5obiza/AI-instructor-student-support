@@ -527,21 +527,35 @@ body {
   color: #ff8d84;
 }
 
-.message-markdown table {
-  width: 100%;
-  border-collapse: collapse;
+.message-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
   margin: 11px 0;
 }
 
-.message-markdown .katex-display {
+.message-markdown table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+  margin: 0;
+}
+
+.message-markdown mjx-container[display="true"] {
+  display: block;
+  max-width: 100%;
   margin: 12px 0;
   overflow-x: auto;
   overflow-y: hidden;
   padding: 2px 0;
 }
 
-.message-markdown .katex {
-  font-size: 1.03em;
+.message-markdown mjx-container:not([display="true"]) {
+  font-size: 1em;
+}
+
+.message-markdown th,
+.message-markdown td {
+  white-space: nowrap;
 }
 
 .message-markdown th,

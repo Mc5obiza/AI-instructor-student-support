@@ -1,10 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
-import rehypeKatex from "rehype-katex";
-import "katex/dist/katex.min.css";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Bot,
@@ -34,6 +31,7 @@ import StudyToolsPanel from "../components/StudyToolsPanel";
 import { useAuth } from "../context/AuthContext";
 
 const MAX_DOCUMENT_UPLOAD_BYTES = 25 * 1024 * 1024;
+const ChatMessageMathMarkdown = lazy(() => import("../components/ChatMessageMathMarkdown"));
 
 function truncateTitle(title) {
   const raw = String(title || "Untitled Chat");
@@ -95,6 +93,33 @@ function splitPackedEquations(line) {
   return [line];
 }
 
+function splitCompactTableLine(line) {
+  const trimmed = String(line || "").trim();
+  const rows = trimmed
+    .split(/\|\s*\|/)
+    .map((row) => row.replace(/^\|/, "").replace(/\|$/, "").trim())
+    .filter(Boolean);
+
+  if (rows.length < 3) {
+    return null;
+  }
+
+  const cellsByRow = rows.map((row) => row.split("|").map((cell) => cell.trim()));
+  const header = cellsByRow[0];
+  const separator = cellsByRow[1];
+  const isSeparator = separator.every((cell) => /^:?-{3,}:?$/.test(cell));
+
+  if (!isSeparator || header.length !== separator.length) {
+    return null;
+  }
+
+  if (cellsByRow.slice(2).some((cells) => cells.length !== header.length)) {
+    return null;
+  }
+
+  return cellsByRow.map((cells) => `| ${cells.join(" | ")} |`);
+}
+
 function toDisplayMathBlock(expression) {
   const trimmed = String(expression || "").trim();
   return `$$\n${trimmed}\n$$`;
@@ -109,6 +134,17 @@ function normalizeMathMarkdown(content) {
   let insideDisplayMath = false;
 
   const appendPlainLine = (line) => {
+    const compactTableRows = splitCompactTableLine(line);
+    if (compactTableRows) {
+      normalized.push(...compactTableRows);
+      return;
+    }
+
+    if (/^\s*\|.*\|\s*$/.test(line)) {
+      normalized.push(line);
+      return;
+    }
+
     if (isLikelyCodeLine(line)) {
       if (!insideGeneratedCode) {
         normalized.push("```python");
@@ -967,28 +1003,33 @@ export default function ChatPage() {
                   </div>
                 ) : (
                   <AnimatePresence initial={false}>
-                    {currentMessages.map((message, index) => (
-                      <motion.div
-                        layout
-                        key={`${message.role}-${index}`}
-                        className={`message-row ${message.role}`}
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.18 }}
-                      >
-                        <div className="message-bubble">
-                          <strong>
-                            {message.role === "user" ? <UserCircle2 size={14} /> : <Bot size={14} />}
-                            {message.role === "user" ? "You" : "Assistant"}
-                          </strong>
-                          <div className="message-markdown">
-                            <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]}>
-                              {normalizeMathMarkdown(String(message.content || ""))}
-                            </ReactMarkdown>
+                    {currentMessages.map((message, index) => {
+                      const content = normalizeMathMarkdown(String(message.content || ""));
+                      return (
+                        <motion.div
+                          layout
+                          key={`${message.role}-${index}`}
+                          className={`message-row ${message.role}`}
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.18 }}
+                        >
+                          <div className="message-bubble">
+                            <strong>
+                              {message.role === "user" ? <UserCircle2 size={14} /> : <Bot size={14} />}
+                              {message.role === "user" ? "You" : "Assistant"}
+                            </strong>
+                            <div className="message-markdown">
+                              <Suspense
+                                fallback={<ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>}
+                              >
+                                <ChatMessageMathMarkdown content={content} />
+                              </Suspense>
+                            </div>
                           </div>
-                        </div>
-                      </motion.div>
-                    ))}
+                        </motion.div>
+                      );
+                    })}
                   </AnimatePresence>
                 )}
               </div>

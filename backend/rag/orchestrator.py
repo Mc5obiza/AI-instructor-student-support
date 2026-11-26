@@ -8,6 +8,11 @@ from typing import Any, AsyncIterator, TypedDict, cast
 from langgraph.graph import END, START, StateGraph
 
 try:
+	from backend.observability.metrics import observe_llm_time_to_first_token
+except ImportError:
+	from observability.metrics import observe_llm_time_to_first_token
+
+try:
 	from backend.llm_clients import DEFAULT_LLM_MODEL, create_chat_client
 	from backend.rag.code_reviewer import (
 		get_code_reviewer_router_context,
@@ -456,7 +461,10 @@ async def stream_orchestrated_response(
 	}
 
 	full_answer = ""
-	async for chunk in generation_chain.astream(chain_input):
+	async for chunk in observe_llm_time_to_first_token(
+		generation_chain.astream(chain_input),
+		model=llm_model,
+	):
 		token = str(chunk)
 		full_answer += token
 		yield token
