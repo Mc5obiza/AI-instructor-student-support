@@ -1,3 +1,8 @@
 -r backend/requirements.txt
 -r requirements-test.txt
 prometheus-client
+anyio
+pytest-asyncio
+pytest-tornasync
+pytest-trio
+pytest-twisted
