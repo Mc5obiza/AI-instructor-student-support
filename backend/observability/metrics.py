@@ -22,6 +22,18 @@ HTTP_REQUEST_DURATION = Histogram(
     buckets=[0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10]
 )
 
+STUDY_MATERIAL_GENERATION_REQUESTS = Counter(
+    "study_material_generation_requests_total",
+    "Total number of quiz and flashcard generation requests",
+    ["generation_type", "status"],
+)
+STUDY_MATERIAL_GENERATION_DURATION = Histogram(
+    "study_material_generation_duration_seconds",
+    "Quiz and flashcard generation request duration in seconds",
+    ["generation_type"],
+    buckets=[0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10],
+)
+
 LLM_REQUEST_DURATION = Histogram(
     "llm_request_duration_seconds",
     "Time to first generated LLM token in seconds",
@@ -151,4 +163,16 @@ class MetricsMiddleware:
             HTTP_REQUEST_DURATION.labels(
                 method,endpoint
             ).observe(duration)
+            generation_type = {
+                "/quizz/": "quiz",
+                "/flashcard/": "flashcard",
+            }.get(endpoint)
+            if generation_type is not None:
+                STUDY_MATERIAL_GENERATION_REQUESTS.labels(
+                    generation_type=generation_type,
+                    status=status,
+                ).inc()
+                STUDY_MATERIAL_GENERATION_DURATION.labels(
+                    generation_type=generation_type,
+                ).observe(duration)
             ACTIVE_REQUESTS.dec()
