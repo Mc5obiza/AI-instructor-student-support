@@ -15,6 +15,7 @@ RUN pip install --upgrade pip \
     && pip install -r /tmp/requirements.txt
 
 COPY backend /app/backend
+COPY infrastructure /app/backend/infrastructure
 COPY config /app/config
 
 WORKDIR /app/backend

@@ -1,5 +1,6 @@
 import axios from "axios";
 import { apiBase, responseDetail } from "./http";
+import { bearerHeaders } from "./authStorage";
 
 export async function uploadUserDocument(baseUrl, file, onProgress) {
   const formData = new FormData();
@@ -8,6 +9,7 @@ export async function uploadUserDocument(baseUrl, file, onProgress) {
   try {
     const response = await axios.post(`${apiBase(baseUrl)}/documents/upload`, formData, {
       withCredentials: true,
+      headers: bearerHeaders(),
       validateStatus: () => true,
       onUploadProgress: (event) => {
         const total = event.total || file.size;

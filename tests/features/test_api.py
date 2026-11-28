@@ -302,10 +302,13 @@ def test_chat_endpoint_streams_and_persists_response(
 ) -> None:
     stored_messages: list[tuple[str, str]] = []
     observed_inputs: list[dict[str, str]] = []
+    observed_configs: list[dict[str, Any]] = []
+    langfuse_handler = object()
 
     class GenerationChain:
-        async def astream(self, payload: dict[str, str]):
+        async def astream(self, payload: dict[str, str], *, config: dict[str, Any]):
             observed_inputs.append(payload)
+            observed_configs.append(config)
             yield "Mean is "
             yield "the average. [1]"
 
@@ -330,6 +333,7 @@ def test_chat_endpoint_streams_and_persists_response(
         },
     )
     monkeypatch.setattr(main, "build_generation_chain", lambda _: GenerationChain())
+    monkeypatch.setattr(main, "get_langfuse_handler", lambda: langfuse_handler)
 
     response = authenticated_client.post("/ask/stream", json={"prompt": "What is the mean?"})
     events = [
@@ -346,13 +350,14 @@ def test_chat_endpoint_streams_and_persists_response(
     ]
     assert events[-1] == {"type": "done", "session_title": "Mean"}
     assert observed_inputs[0]["context"].startswith("[1] source=statistics.pdf")
+    assert observed_configs[0]["callbacks"] == [langfuse_handler]
     assert stored_messages == [
         ("user", "What is the mean?"),
         ("assistant", "Mean is the average. [1]"),
     ]
 
 
-def test_authentication_endpoints_set_and_clear_authentication_cookie(
+def test_authentication_endpoints_return_bearer_tokens(
     api_client: TestClient,
     monkeypatch: Any,
 ) -> None:
@@ -376,11 +381,10 @@ def test_authentication_endpoints_set_and_clear_authentication_cookie(
 
     assert registered.status_code == 201
     assert registered.json()["user_id"] == "registered-user"
-    assert "httponly" in registered.headers["set-cookie"].lower()
+    assert registered.json()["token"] == "signed-test-token"
     assert logged_in.status_code == 200
-    assert "signed-test-token" in logged_in.headers["set-cookie"]
+    assert logged_in.json()["token"] == "signed-test-token"
     assert logged_out.status_code == 200
-    assert "max-age=0" in logged_out.headers["set-cookie"].lower()
 
 
 def test_session_routes_return_only_the_current_users_sessions(

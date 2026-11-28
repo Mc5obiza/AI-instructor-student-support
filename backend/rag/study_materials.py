@@ -10,6 +10,8 @@ from langchain_core.output_parsers import PydanticOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel
 
+from infrastructure.langfuse_client import get_langfuse_handler
+
 try:
 	from backend.llm_clients import create_chat_client
 	from backend.rag.orchestrator import retrieve_rag_context
@@ -121,7 +123,8 @@ def _generate_structured_output(
 				"user_prompt": user_prompt,
 				"context": context,
 				"format_instructions": parser.get_format_instructions(),
-			}
+			},
+			config={"callbacks": [get_langfuse_handler()]},
 		)
 	except OutputParserException as error:
 		raise StudyMaterialGenerationError(

@@ -1,10 +1,12 @@
 import axios from "axios";
 import { apiBase, responseDetail } from "./http";
+import { bearerHeaders } from "./authStorage";
 
 export async function fetchChatSessions(baseUrl) {
   try {
     const response = await axios.get(`${apiBase(baseUrl)}/chat/sessions`, {
       withCredentials: true,
+      headers: bearerHeaders(),
       validateStatus: () => true,
     });
 
@@ -25,6 +27,7 @@ export async function deleteChatSession(baseUrl, sessionId) {
       `${apiBase(baseUrl)}/chat/session/${encodeURIComponent(sessionId)}`,
       {
         withCredentials: true,
+        headers: bearerHeaders(),
         validateStatus: () => true,
       },
     );
@@ -43,6 +46,7 @@ export async function fetchChatMessages(baseUrl, sessionId) {
   try {
     const response = await axios.get(`${apiBase(baseUrl)}/chat/session/${sessionId}/messages`, {
       withCredentials: true,
+      headers: bearerHeaders(),
       validateStatus: () => true,
     });
 
@@ -70,6 +74,7 @@ export async function createNewChatSession(baseUrl) {
       {},
       {
         withCredentials: true,
+        headers: bearerHeaders(),
         validateStatus: () => true,
       },
     );
@@ -99,6 +104,7 @@ export async function streamPrompt({ baseUrl, prompt, sessionId, onToken }) {
     credentials: "include",
     headers: {
       "Content-Type": "application/json",
+      ...bearerHeaders(),
     },
     body: JSON.stringify(payload),
   });

@@ -1,0 +1,20 @@
+route:
+  receiver: 'default-webhook'
+  group_by:
+    - alertname
+    - severity
+  routes:
+    - matchers:
+      - severity: "critical"
+      receiver: 'critical-webhook'
+
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 1h
+receivers:
+  - name: 'default-webhook'
+    webhook_configs:
+      - url: your-webhook-url
+  - name: 'critical-webhook'
+    webhook_configs:
+      - url: your-critical-webhook-url

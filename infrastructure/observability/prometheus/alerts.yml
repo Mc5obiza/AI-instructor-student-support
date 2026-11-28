@@ -1,0 +1,41 @@
+groups:
+  - name: fastapi-alerts
+    rules:
+      - alert: HighHTTPErrorRate
+        expr: |
+          sum(rate(http_requests_total{status=~"5.."}[5m])) by (job)
+          /
+          sum(rate(http_requests_total[5m])) by (job) > 0.05
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High HTTP error rate detected"
+          description: "The HTTP error rate for the FastAPI service has exceeded 5% over the last 5 minutes."
+      - alert: HighLLMLatency
+        expr: |
+          histogram_quantile(0.95, sum by (le, model) (rate(http_request_duration_seconds_bucket[5m])) ) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High latency detected"
+          description: "The 95th percentile latency for the FastAPI service has exceeded 1 second over the last 5 minutes."
+      - alert: FastAPIDown
+        expr: |
+          up{job="fastapi"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "FastAPI service is down"
+          description: "The FastAPI service is not responding to requests."
+      - alert: HighChromaLatency
+        expr: |
+          histogram_quantile(0.95, sum by (le, operation) (rate(chroma_request_duration_seconds_bucket[5m])) ) > 3
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High Chroma latency detected"
+          description: "The 95th percentile latency for the Chroma service has exceeded 1 second over the last 5 minutes."

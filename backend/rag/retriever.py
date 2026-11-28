@@ -9,6 +9,8 @@ from typing import Any
 from langchain_core.documents import Document
 from langchain_core.tools import tool
 
+from infrastructure.langfuse_client import langfuse
+
 try:
 	from backend.observability.metrics import CHROMA_REQUEST_DURATION
 except ImportError:
@@ -29,19 +31,29 @@ def query_collection(
 	if where is not None:
 		query_kwargs["where"] = where
 
-	start_time = time.perf_counter()
-	try:
-		result = collection.query(**query_kwargs)
-	except Exception:
-		return []
-	finally:
-		CHROMA_REQUEST_DURATION.labels(operation="query").observe(time.perf_counter() - start_time)
-	documents = result.get("documents", [[]])[0]
-	metadatas = result.get("metadatas", [[]])[0]
-	return [
-		Document(page_content=doc_text, metadata=metadata or {})
-		for doc_text, metadata in zip(documents, metadatas)
-	]
+	with langfuse.start_as_current_observation(
+		name="chroma-vector-search",
+		as_type="span",
+		input={"query": question, "limit": n_results},
+	) as span:
+		start_time = time.perf_counter()
+		try:
+			result = collection.query(**query_kwargs)
+		except Exception:
+			span.update(output={"retrieved_documents": 0})
+			return []
+		finally:
+			CHROMA_REQUEST_DURATION.labels(operation="query").observe(
+				time.perf_counter() - start_time
+			)
+		documents = result.get("documents", [[]])[0]
+		metadatas = result.get("metadatas", [[]])[0]
+		retrieved_documents = [
+			Document(page_content=doc_text, metadata=metadata or {})
+			for doc_text, metadata in zip(documents, metadatas)
+		]
+		span.update(output={"retrieved_documents": len(retrieved_documents)})
+		return retrieved_documents
 
 
 ENGLISH_STOPWORDS = {
@@ -172,22 +184,42 @@ def bm25_retrieve_documents(
 	where: dict[str, Any] | None = None,
 ) -> list[Document]:
 	"""Retrieve documents using BM25 ranking from a Chroma collection."""
-	candidates = get_collection_documents(collection, where=where)
-	if not candidates:
-		return []
-	query_terms = tokenize_text(question)
-	if not query_terms:
-		return candidates[:n_results]
-	doc_tokens = [tokenize_text(doc.page_content) for doc in candidates]
-	idf = compute_bm25_idf(doc_tokens)
-	avgdl = sum(len(tokens) for tokens in doc_tokens) / max(1, len(doc_tokens))
-	scores = [bm25_score(query_terms, tokens, idf, avgdl) for tokens in doc_tokens]
-	indexed = sorted(
-		zip(scores, candidates),
-		key=lambda pair: pair[0],
-		reverse=True,
-	)
-	return [doc for score, doc in indexed][:n_results]
+	with langfuse.start_as_current_observation(
+		name="bm25-retrieval",
+		as_type="span",
+		input={"query": question, "limit": n_results},
+	) as span:
+		candidates = get_collection_documents(collection, where=where)
+		if not candidates:
+			span.update(output={"candidate_documents": 0, "retrieved_documents": 0})
+			return []
+		query_terms = tokenize_text(question)
+		if not query_terms:
+			retrieved_documents = candidates[:n_results]
+			span.update(
+				output={
+					"candidate_documents": len(candidates),
+					"retrieved_documents": len(retrieved_documents),
+				}
+			)
+			return retrieved_documents
+		doc_tokens = [tokenize_text(doc.page_content) for doc in candidates]
+		idf = compute_bm25_idf(doc_tokens)
+		avgdl = sum(len(tokens) for tokens in doc_tokens) / max(1, len(doc_tokens))
+		scores = [bm25_score(query_terms, tokens, idf, avgdl) for tokens in doc_tokens]
+		indexed = sorted(
+			zip(scores, candidates),
+			key=lambda pair: pair[0],
+			reverse=True,
+		)
+		retrieved_documents = [doc for score, doc in indexed][:n_results]
+		span.update(
+			output={
+				"candidate_documents": len(candidates),
+				"retrieved_documents": len(retrieved_documents),
+			}
+		)
+		return retrieved_documents
 
 
 def fuse_rankings_by_rrf(
@@ -214,17 +246,25 @@ def rerank_documents(
 	top_k: int = 5,
 ) -> list[Document]:
 	"""Rerank with bge-reranker-base and keep top-k."""
-	if not documents:
-		return []
+	with langfuse.start_as_current_observation(
+		name="document-reranking",
+		as_type="span",
+		input={"query": question, "candidate_documents": len(documents), "limit": top_k},
+	) as span:
+		if not documents:
+			span.update(output={"reranked_documents": 0})
+			return []
 
-	pairs = [[question, doc.page_content] for doc in documents]
-	scores = reranker.predict(pairs)
-	ordered_indices = sorted(
-		range(len(documents)),
-		key=lambda idx: float(scores[idx]),
-		reverse=True,
-	)
-	return [documents[idx] for idx in ordered_indices[:top_k]]
+		pairs = [[question, doc.page_content] for doc in documents]
+		scores = reranker.predict(pairs)
+		ordered_indices = sorted(
+			range(len(documents)),
+			key=lambda idx: float(scores[idx]),
+			reverse=True,
+		)
+		reranked_documents = [documents[idx] for idx in ordered_indices[:top_k]]
+		span.update(output={"reranked_documents": len(reranked_documents)})
+		return reranked_documents
 
 
 def approximate_tokens(text: str) -> int:

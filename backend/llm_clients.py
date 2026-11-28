@@ -90,6 +90,7 @@ def create_chat_client(
 			base_url=OPENROUTER_BASE_URL,
 			api_key=SecretStr(api_key),
 			custom_get_token_ids=custom_get_token_ids or _approximate_token_ids,
+			stream_usage=True,
 		)
 
 	raise ValueError(

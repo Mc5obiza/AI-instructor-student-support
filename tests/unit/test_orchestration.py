@@ -35,17 +35,30 @@ def test_route_after_orchestrator_selects_expected_node() -> None:
 
 
 def test_compile_orchestrator_normalizes_stop_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    langfuse_handler = object()
+
     class Graph:
-        def invoke(self, _: dict[str, Any]) -> dict[str, str]:
+        config: dict[str, Any] | None = None
+
+        def invoke(
+            self,
+            _: dict[str, Any],
+            *,
+            config: dict[str, Any],
+        ) -> dict[str, str]:
+            self.config = config
             return {"status": "stop", "route": "rag", "message": "Please clarify."}
 
-    monkeypatch.setattr(orchestrator, "get_orchestrator_graph", lambda: Graph())
+    graph = Graph()
+    monkeypatch.setattr(orchestrator, "get_orchestrator_graph", lambda: graph)
+    monkeypatch.setattr(orchestrator, "get_langfuse_handler", lambda: langfuse_handler)
 
     assert orchestrator.compile_prompt_with_orchestrator("question", "session") == {
         "status": "stop",
         "route": "rag",
         "message": "Please clarify.",
     }
+    assert graph.config == {"callbacks": [langfuse_handler]}
 
 
 def test_choose_route_uses_model_decision_and_fails_safe(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -331,23 +344,35 @@ def test_built_graph_routes_to_code_reviewer_node(monkeypatch: pytest.MonkeyPatc
 
 
 def test_compile_orchestrator_normalizes_both_success_routes(monkeypatch: pytest.MonkeyPatch) -> None:
+    langfuse_handler = object()
+
     class Graph:
         def __init__(self, result: dict[str, Any]) -> None:
             self.result = result
+            self.config: dict[str, Any] | None = None
 
-        def invoke(self, _: dict[str, Any]) -> dict[str, Any]:
+        def invoke(
+            self,
+            _: dict[str, Any],
+            *,
+            config: dict[str, Any],
+        ) -> dict[str, Any]:
+            self.config = config
             return self.result
 
+    graph = Graph({"status": "ok", "route": "code_reviewer", "answer": "Review."})
+    monkeypatch.setattr(orchestrator, "get_langfuse_handler", lambda: langfuse_handler)
     monkeypatch.setattr(
         orchestrator,
         "get_orchestrator_graph",
-        lambda: Graph({"status": "ok", "route": "code_reviewer", "answer": "Review."}),
+        lambda: graph,
     )
     assert orchestrator.compile_prompt_with_orchestrator("review", "code-session") == {
         "status": "ok",
         "route": "code_reviewer",
         "answer": "Review.",
     }
+    assert graph.config == {"callbacks": [langfuse_handler]}
 
     memory = object()
     chat = object()
@@ -414,10 +439,13 @@ def test_stream_orchestrated_response_generates_and_saves_rag_turn(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     saved_turns: list[dict[str, str]] = []
+    observed_configs: list[dict[str, Any]] = []
+    langfuse_handler = object()
 
     class GenerationChain:
-        async def astream(self, payload: dict[str, str]):
+        async def astream(self, payload: dict[str, str], *, config: dict[str, Any]):
             assert payload["context"] == "retrieved context"
+            observed_configs.append(config)
             yield "Grounded "
             yield "answer."
 
@@ -434,6 +462,7 @@ def test_stream_orchestrated_response_generates_and_saves_rag_turn(
         },
     )
     monkeypatch.setattr(orchestrator, "build_generation_chain", lambda _: GenerationChain())
+    monkeypatch.setattr(orchestrator, "get_langfuse_handler", lambda: langfuse_handler)
     monkeypatch.setattr(
         orchestrator,
         "save_memory_turn",
@@ -450,5 +479,6 @@ def test_stream_orchestrated_response_generates_and_saves_rag_turn(
         ]
 
     assert asyncio.run(collect()) == ["Grounded ", "answer."]
+    assert observed_configs[0]["callbacks"] == [langfuse_handler]
     assert saved_turns[0]["answer"] == "Grounded answer."
     assert saved_turns[0]["session_id"] == "stream-session"

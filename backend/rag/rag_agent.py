@@ -9,7 +9,6 @@ from typing import Any
 from chromadb import PersistentClient
 from chromadb.utils import embedding_functions
 from langchain_core.language_models import BaseChatModel
-from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 
 try:
@@ -102,7 +101,7 @@ Question:
 """.strip()
 	)
 
-	return prompt_template | chat_llm | StrOutputParser()
+	return prompt_template | chat_llm
 
 
 def _parse_guard_response(raw_output: str) -> dict[str, str]:

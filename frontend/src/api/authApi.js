@@ -1,5 +1,10 @@
 import axios from "axios";
 import { apiBase, responseDetail } from "./http";
+import {
+  bearerHeaders,
+  clearAccessToken,
+  setAccessToken,
+} from "./authStorage";
 
 export async function registerUser(baseUrl, username, email, password) {
   try {
@@ -13,7 +18,8 @@ export async function registerUser(baseUrl, username, email, password) {
     );
 
     if (response.status === 201) {
-      return { ok: true, message: "Account created" };
+      setAccessToken(response.data?.token);
+      return { ok: true, message: "Account created", token: response.data?.token };
     }
 
     return { ok: false, error: responseDetail(response) };
@@ -37,7 +43,8 @@ export async function loginUser(baseUrl, email, password) {
     });
 
     if (response.status >= 200 && response.status < 300) {
-      return { ok: true, message: "Login successful" };
+      setAccessToken(response.data?.token);
+      return { ok: true, message: "Login successful", token: response.data?.token };
     }
 
     return { ok: false, error: responseDetail(response) };
@@ -50,10 +57,12 @@ export async function logoutUser(baseUrl) {
   try {
     const response = await axios.get(`${apiBase(baseUrl)}/logout`, {
       withCredentials: true,
+      headers: bearerHeaders(),
       validateStatus: () => true,
     });
 
     if (response.status >= 200 && response.status < 300) {
+      clearAccessToken();
       return { ok: true, message: responseDetail(response) };
     }
 
@@ -67,6 +76,7 @@ export async function checkAuthSession(baseUrl) {
   try {
     const response = await axios.get(`${apiBase(baseUrl)}/chat/sessions`, {
       withCredentials: true,
+      headers: bearerHeaders(),
       validateStatus: () => true,
     });
 

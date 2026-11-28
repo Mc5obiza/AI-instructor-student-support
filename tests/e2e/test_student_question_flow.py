@@ -81,7 +81,7 @@ def test_student_question_retrieves_course_source_and_streams_answer(
     assert retrieval["status"] == "ok"
 
     class GenerationChain:
-        async def astream(self, payload: dict[str, str]):
+        async def astream(self, payload: dict[str, str], *, config: dict[str, Any]):
             assert "source=statistics.pdf" in payload["context"]
             assert "Standard deviation measures the spread" in payload["context"]
             yield "It measures how spread out data is around the mean. [1]"

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Literal, cast
 
 from fastapi import Depends, HTTPException, Response, status
-from fastapi.security import APIKeyCookie
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 from pydantic import BaseModel
 
@@ -35,7 +35,6 @@ MessageInterface = importlib.import_module("messageInterface").MessageInterface
 SECRET_KEY = os.getenv("JWT_SECRET_KEY", "change-this-secret-before-production")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
-ACCESS_COOKIE_NAME = "access_token"
 CHAT_SESSION_COOKIE_NAME = "chat_session_id"
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").strip().lower() == "true"
 _raw_samesite = os.getenv("COOKIE_SAMESITE", "lax").strip().lower()
@@ -58,7 +57,7 @@ if _raw_frontend_origins.strip():
 else:
 	FRONTEND_ORIGINS = _default_frontend_origins
 
-cookie_scheme = APIKeyCookie(name=ACCESS_COOKIE_NAME, auto_error=False)
+bearer_scheme = HTTPBearer(auto_error=False)
 
 
 class CurrentUser(BaseModel):
@@ -78,23 +77,6 @@ def _create_access_token(user_id: str, email: str) -> str:
 	expires_at = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
 	payload = {"sub": email, "uid": user_id, "exp": expires_at}
 	return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
-
-
-def _set_auth_cookie(response: Response, token: str) -> None:
-	response.set_cookie(
-		key=ACCESS_COOKIE_NAME,
-		value=token,
-		httponly=True,
-		secure=COOKIE_SECURE,
-		samesite=COOKIE_SAMESITE,
-		max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-		expires=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-		path="/",
-	)
-
-
-def _clear_auth_cookie(response: Response) -> None:
-	response.delete_cookie(key=ACCESS_COOKIE_NAME, path="/")
 
 
 def _set_chat_session_cookie(response: Response, session_id: str) -> None:
@@ -119,7 +101,6 @@ def _clear_legacy_session_cookie(response: Response) -> None:
 
 
 def _clear_logout_cookies(response: Response) -> None:
-	_clear_auth_cookie(response)
 	_clear_chat_session_cookie(response)
 	_clear_legacy_session_cookie(response)
 
@@ -402,7 +383,14 @@ def _verify_login_or_raise(email: str, password: str) -> str:
 	return _get_user_id_from_interface(email)
 
 
-def get_current_user(token: str | None = Depends(cookie_scheme)) -> CurrentUser:
+def get_current_user(
+	credentials: HTTPAuthorizationCredentials | str | None = Depends(bearer_scheme),
+) -> CurrentUser:
+	token = (
+		credentials.credentials
+		if isinstance(credentials, HTTPAuthorizationCredentials)
+		else credentials
+	)
 	if not token:
 		raise _auth_error("Not authenticated")
 

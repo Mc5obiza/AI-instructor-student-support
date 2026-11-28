@@ -5,7 +5,7 @@ import json
 import tempfile
 from pathlib import Path
 from typing import Any, AsyncGenerator, AsyncIterator
-
+from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -14,12 +14,20 @@ from pydantic import BaseModel, EmailStr, Field
 from starlette.concurrency import run_in_threadpool
 from prometheus_client import make_asgi_app
 
+from infrastructure.langfuse_client import get_langfuse_handler
+
 try:
-	from backend.llm_clients import DEFAULT_LLM_MODEL
-	from backend.observability.metrics import MetricsMiddleware, observe_llm_time_to_first_token
+	from backend.observability.metrics import (
+		MetricsMiddleware,
+		llm_chunk_text,
+		observe_llm_time_to_first_token,
+	)
 except ImportError:
-	from llm_clients import DEFAULT_LLM_MODEL
-	from observability.metrics import MetricsMiddleware, observe_llm_time_to_first_token
+	from observability.metrics import (
+		MetricsMiddleware,
+		llm_chunk_text,
+		observe_llm_time_to_first_token,
+	)
 
 try:
 	from backend.rag.study_materials import (
@@ -63,7 +71,6 @@ try:
 		_get_sessions_or_raise,
 		_register_user_or_raise,
 		_resolve_or_create_session_id,
-		_set_auth_cookie,
 		_set_chat_session_cookie,
 		_set_session_title_after_response,
 		_store_message_or_raise,
@@ -85,7 +92,6 @@ except ImportError:
 		_get_sessions_or_raise,
 		_register_user_or_raise,
 		_resolve_or_create_session_id,
-		_set_auth_cookie,
 		_set_chat_session_cookie,
 		_set_session_title_after_response,
 		_store_message_or_raise,
@@ -107,7 +113,7 @@ except ImportError:
 	from rag.rag_agent import build_generation_chain
 	from rag.user_document_ingestion import SUPPORTED_EXTENSIONS, ingest_user_document
 
-
+load_dotenv()
 MAX_USER_DOCUMENT_BYTES = 25 * 1024 * 1024
 UPLOAD_READ_CHUNK_BYTES = 64 * 1024
 
@@ -268,7 +274,6 @@ def create_app() -> FastAPI:
 
 		user_id = _register_user_or_raise(username=username, email=email, password=request.password)
 		token = _create_access_token(user_id=user_id, email=email)
-		_set_auth_cookie(response, token)
 		return {"message": "Account created", "user_id": user_id,"token":token}
 
 	@app.post("/auth/login")
@@ -283,7 +288,6 @@ def create_app() -> FastAPI:
 
 		user_id = _verify_login_or_raise(email=email, password=password)
 		token = _create_access_token(user_id=user_id, email=email)
-		_set_auth_cookie(response, token)
 		return {"message": "Login successful","token":token}
 
 	@app.post("/auth/logout")
@@ -398,10 +402,12 @@ def create_app() -> FastAPI:
 							"context": compiled["context"],
 						}
 						async for chunk in observe_llm_time_to_first_token(
-							generation_chain.astream(chain_input),
-							model=DEFAULT_LLM_MODEL,
+							generation_chain.astream(
+								chain_input,
+								config={"callbacks": [get_langfuse_handler()]},
+							),
 						):
-							token = str(chunk)
+							token = llm_chunk_text(chunk)
 							assistant_response += token
 							event = {"type": "token", "token": token}
 							yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"

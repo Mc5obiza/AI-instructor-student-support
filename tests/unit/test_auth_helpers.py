@@ -259,7 +259,7 @@ def test_first_turn_title_update_uses_sanitized_suggestion(
     ) == "A session title"
 
 
-def test_title_model_fallback_and_logout_cookie_clearing(
+def test_title_model_fallback_and_logout_chat_cookie_clearing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from fastapi import Response
@@ -268,7 +268,6 @@ def test_title_model_fallback_and_logout_cookie_clearing(
     assert helper._suggest_session_title("Explain a mean", "Averages values.") == "Explain a mean"
 
     response = Response()
-    helper._set_auth_cookie(response, "token")
     helper._set_chat_session_cookie(response, "session")
     helper._clear_logout_cookies(response)
     cookies = [
@@ -277,10 +276,6 @@ def test_title_model_fallback_and_logout_cookie_clearing(
         if name.lower() == b"set-cookie"
     ]
 
-    assert any(
-        "access_token=" in cookie.lower() and "max-age=0" in cookie.lower()
-        for cookie in cookies
-    )
     assert any(
         "chat_session_id=" in cookie.lower() and "max-age=0" in cookie.lower()
         for cookie in cookies

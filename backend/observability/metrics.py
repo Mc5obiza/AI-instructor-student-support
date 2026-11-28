@@ -1,4 +1,5 @@
 import time
+from collections.abc import Mapping
 from typing import Any, AsyncIterator
 
 from prometheus_client import Counter, Gauge, Histogram
@@ -33,20 +34,86 @@ CHROMA_REQUEST_DURATION = Histogram(
     ["operation"],
     buckets=[0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10]
 )
+TOKENS_PROCESSED = Counter(
+    "tokens_processed_total",
+    "Total number of tokens processed by the LLM",
+    ["model"]
+)
+
+
+def llm_chunk_text(chunk: Any) -> str:
+    """Extract streamed text from a LangChain message chunk or plain string."""
+    content = getattr(chunk, "content", chunk)
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(
+            part["text"]
+            for part in content
+            if isinstance(part, dict) and isinstance(part.get("text"), str)
+        )
+    return str(content)
+
+
+def _chunk_total_tokens(chunk: Any) -> int | None:
+    usage = getattr(chunk, "usage_metadata", None)
+    if not isinstance(usage, Mapping):
+        return None
+
+    total_tokens = usage.get("total_tokens")
+    if isinstance(total_tokens, int) and not isinstance(total_tokens, bool):
+        return total_tokens if total_tokens >= 0 else None
+
+    input_tokens = usage.get("input_tokens")
+    output_tokens = usage.get("output_tokens")
+    if (
+        isinstance(input_tokens, int)
+        and not isinstance(input_tokens, bool)
+        and input_tokens >= 0
+        and isinstance(output_tokens, int)
+        and not isinstance(output_tokens, bool)
+        and output_tokens >= 0
+    ):
+        return input_tokens + output_tokens
+    return None
+
+
+def _chunk_model(chunk: Any) -> str | None:
+    response = getattr(chunk, "response", None)
+    model = getattr(response, "model", None)
+    if not isinstance(model, str) or not model.strip():
+        response_metadata = getattr(chunk, "response_metadata", None)
+        if isinstance(response_metadata, Mapping):
+            model = response_metadata.get("model_name", response_metadata.get("model"))
+    if isinstance(model, str) and model.strip():
+        return model
+    return None
 
 
 async def observe_llm_time_to_first_token(
     chunks: AsyncIterator[Any],
-    model: str,
 ) -> AsyncIterator[Any]:
-    """Observe elapsed time until the first non-empty streamed LLM chunk."""
+    """Observe first-token latency and reported token usage for an LLM stream."""
     start_time = time.perf_counter()
-    observed = False
-    async for chunk in chunks:
-        if not observed and str(chunk):
-            LLM_REQUEST_DURATION.labels(model=model).observe(time.perf_counter() - start_time)
-            observed = True
-        yield chunk
+    first_token_latency: float | None = None
+    reported_model: str | None = None
+    total_tokens = 0
+    try:
+        async for chunk in chunks:
+            if reported_model is None:
+                reported_model = _chunk_model(chunk)
+            chunk_tokens = _chunk_total_tokens(chunk)
+            if chunk_tokens is not None:
+                total_tokens = max(total_tokens, chunk_tokens)
+            if first_token_latency is None and llm_chunk_text(chunk):
+                first_token_latency = time.perf_counter() - start_time
+            yield chunk
+    finally:
+        if reported_model is not None:
+            if first_token_latency is not None:
+                LLM_REQUEST_DURATION.labels(model=reported_model).observe(first_token_latency)
+            if total_tokens:
+                TOKENS_PROCESSED.labels(model=reported_model).inc(total_tokens)
 
 
 class MetricsMiddleware:

@@ -169,6 +169,59 @@ def test_rerank_documents_sorts_scores_and_limits_results() -> None:
     assert [document.page_content for document in results] == ["mean of values"]
 
 
+def test_retrieval_and_reranking_record_langfuse_spans(monkeypatch: pytest.MonkeyPatch) -> None:
+    class RecordingSpan:
+        def __init__(self) -> None:
+            self.output: dict[str, int] | None = None
+
+        def __enter__(self) -> "RecordingSpan":
+            return self
+
+        def __exit__(self, *_: Any) -> None:
+            return None
+
+        def update(self, *, output: dict[str, int]) -> None:
+            self.output = output
+
+    class RecordingLangfuse:
+        def __init__(self) -> None:
+            self.observations: list[
+                tuple[str, dict[str, Any], RecordingSpan]
+            ] = []
+
+        def start_as_current_observation(
+            self,
+            *,
+            name: str,
+            as_type: str,
+            input: dict[str, Any],
+        ) -> RecordingSpan:
+            assert as_type == "span"
+            span = RecordingSpan()
+            self.observations.append((name, input, span))
+            return span
+
+    langfuse = RecordingLangfuse()
+    monkeypatch.setattr(retriever, "langfuse", langfuse)
+    documents = [make_document("mean of values", index=1), make_document("median", index=2)]
+    collection = FakeCollection(documents)
+
+    retriever.query_collection(collection, "mean", 2)
+    retriever.bm25_retrieve_documents(collection, "mean", 2)
+    retriever.rerank_documents("mean", documents, FakeReranker(), top_k=1)
+
+    assert [name for name, _, _ in langfuse.observations] == [
+        "chroma-vector-search",
+        "bm25-retrieval",
+        "document-reranking",
+    ]
+    assert [span.output for _, _, span in langfuse.observations] == [
+        {"retrieved_documents": 2},
+        {"candidate_documents": 2, "retrieved_documents": 2},
+        {"reranked_documents": 1},
+    ]
+
+
 def test_compress_context_preserves_source_and_skips_llm_under_limit() -> None:
     document = make_document("Mean is the average.", index=4)
 

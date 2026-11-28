@@ -7,10 +7,12 @@ from typing import Any, AsyncIterator, TypedDict, cast
 
 from langgraph.graph import END, START, StateGraph
 
+from infrastructure.langfuse_client import get_langfuse_handler
+
 try:
-	from backend.observability.metrics import observe_llm_time_to_first_token
+	from backend.observability.metrics import llm_chunk_text, observe_llm_time_to_first_token
 except ImportError:
-	from observability.metrics import observe_llm_time_to_first_token
+	from observability.metrics import llm_chunk_text, observe_llm_time_to_first_token
 
 try:
 	from backend.llm_clients import DEFAULT_LLM_MODEL, create_chat_client
@@ -22,7 +24,10 @@ try:
 	from backend.rag.rag_agent import build_generation_chain, get_collections, guard_question
 	from backend.rag.reranker import load_reranker
 	from backend.rag.retrieval_strategy import load_registered_retrieval_strategy
-	from backend.rag.retriever import build_retrieval_tool, run_retrieval_tool_node
+	from backend.rag.retriever import (
+		build_retrieval_tool,
+		run_retrieval_tool_node,
+	)
 except ImportError:
 	from llm_clients import DEFAULT_LLM_MODEL, create_chat_client
 	from rag.code_reviewer import get_code_reviewer_router_context, run_code_reviewer_tool_from_query
@@ -30,7 +35,10 @@ except ImportError:
 	from rag.rag_agent import build_generation_chain, get_collections, guard_question
 	from rag.reranker import load_reranker
 	from rag.retrieval_strategy import load_registered_retrieval_strategy
-	from rag.retriever import build_retrieval_tool, run_retrieval_tool_node
+	from rag.retriever import (
+		build_retrieval_tool,
+		run_retrieval_tool_node,
+	)
 
 
 LLM_MODEL = DEFAULT_LLM_MODEL
@@ -394,7 +402,13 @@ def compile_prompt_with_orchestrator(
 		"llm_model": llm_model,
 		"reranker_model": reranker_model,
 	}
-	final_state = cast(OrchestratorState, graph.invoke(initial_state))
+	final_state = cast(
+		OrchestratorState,
+		graph.invoke(
+			initial_state,
+			config={"callbacks": [get_langfuse_handler()]},
+		),
+	)
 
 	if final_state.get("status") != "ok":
 		return {
@@ -462,10 +476,12 @@ async def stream_orchestrated_response(
 
 	full_answer = ""
 	async for chunk in observe_llm_time_to_first_token(
-		generation_chain.astream(chain_input),
-		model=llm_model,
+		generation_chain.astream(
+			chain_input,
+			config={"callbacks": [get_langfuse_handler()]},
+		),
 	):
-		token = str(chunk)
+		token = llm_chunk_text(chunk)
 		full_answer += token
 		yield token
 

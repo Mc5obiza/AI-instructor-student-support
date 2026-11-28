@@ -9,6 +9,7 @@ langchain-ollama
 langchain-openai
 langchain-text-splitters
 langgraph
+langfuse
 nbformat
 numpy
 pydantic

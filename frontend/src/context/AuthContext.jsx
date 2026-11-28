@@ -14,6 +14,7 @@ import {
   registerUser,
 } from "../api/authApi";
 import { DEFAULT_BACKEND_URL } from "../api/http";
+import { clearAccessToken } from "../api/authStorage";
 
 const AuthContext = createContext(null);
 
@@ -53,6 +54,7 @@ export function AuthProvider({ children }) {
   const [userEmail, setUserEmail] = useState(() => Cookies.get(USER_EMAIL_COOKIE) || "");
 
   const clearClientAuth = useCallback(() => {
+    clearAccessToken();
     Cookies.remove(AUTH_FLAG_COOKIE);
     Cookies.remove(USER_EMAIL_COOKIE);
     setIsAuthenticated(false);

@@ -1,10 +1,12 @@
 import axios from "axios";
 import { apiBase, responseDetail } from "./http";
+import { bearerHeaders } from "./authStorage";
 
 async function postStudyMaterial(baseUrl, path, payload, fallbackError) {
   try {
     const response = await axios.post(`${apiBase(baseUrl)}${path}`, payload, {
       withCredentials: true,
+      headers: bearerHeaders(),
       validateStatus: () => true,
     });
 
