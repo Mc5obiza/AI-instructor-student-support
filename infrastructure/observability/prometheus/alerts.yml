@@ -21,6 +21,20 @@ groups:
         annotations:
           summary: "High latency detected"
           description: "The 95th percentile latency for the FastAPI service has exceeded 1 second over the last 5 minutes."
+      - alert: HighLLMTTFT
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le, model) (
+              rate(llm_request_duration_seconds_bucket{job="fastapi"}[5m])
+            )
+          ) > 4
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High LLM time to first token"
+          description: "The 95th percentile LLM time to first token for model {{ $labels.model }} has exceeded 4 seconds for 5 minutes."
       - alert: FastAPIDown
         expr: |
           up{job="fastapi"} == 0

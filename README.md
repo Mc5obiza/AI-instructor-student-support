@@ -42,6 +42,8 @@ For RAG, the system performs hierarchical retrieval over three Chroma collection
 
 FastAPI streams token outputs over SSE, while user accounts, sessions, titles, message history, and memory summaries are persisted through the backend session management layer backed by MariaDB.
 
+The HTTP layer is split into routers in `backend/routers/` for authentication, chat, document uploads, and study materials. `backend/main.py` creates the shared FastAPI app, configures middleware and startup, and includes those routers.
+
 ```mermaid
 flowchart TD
     U[Student Query] --> API[FastAPI /ask/stream SSE]

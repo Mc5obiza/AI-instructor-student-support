@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 import pytest
 
-from backend import main
+from backend.routers import chat as chat_routes
 from backend.rag.retriever import retrieve_context
 
 pytestmark = pytest.mark.e2e
@@ -87,16 +87,16 @@ def test_student_question_retrieves_course_source_and_streams_answer(
             yield "It measures how spread out data is around the mean. [1]"
 
     messages: list[tuple[str, str]] = []
-    monkeypatch.setattr(main, "_resolve_or_create_session_id", lambda **_: "e2e-session")
-    monkeypatch.setattr(main, "_get_session_message_count", lambda **_: 0)
+    monkeypatch.setattr(chat_routes, "_resolve_or_create_session_id", lambda **_: "e2e-session")
+    monkeypatch.setattr(chat_routes, "_get_session_message_count", lambda **_: 0)
     monkeypatch.setattr(
-        main,
+        chat_routes,
         "_store_message_or_raise",
         lambda *, content, role, **_: messages.append((role, content)),
     )
-    monkeypatch.setattr(main, "_set_session_title_after_response", lambda **_: None)
+    monkeypatch.setattr(chat_routes, "_set_session_title_after_response", lambda **_: None)
     monkeypatch.setattr(
-        main,
+        chat_routes,
         "compile_prompt_with_orchestrator",
         lambda **_: {
             "status": "ok",
@@ -107,7 +107,7 @@ def test_student_question_retrieves_course_source_and_streams_answer(
             "conversation_memory": None,
         },
     )
-    monkeypatch.setattr(main, "build_generation_chain", lambda _: GenerationChain())
+    monkeypatch.setattr(chat_routes, "build_generation_chain", lambda _: GenerationChain())
 
     response = authenticated_client.post(
         "/ask/stream",

@@ -16,5 +16,5 @@ def test_app_startup_initializes_retrieval_runtime(monkeypatch: pytest.MonkeyPat
         lambda: initialized.append(True),
     )
 
-    with TestClient(main.create_app()):
+    with TestClient(main.app):
         assert initialized == [True]

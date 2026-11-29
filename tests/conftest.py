@@ -22,7 +22,7 @@ def api_client() -> TestClient:
 @pytest.fixture
 def authenticated_client() -> TestClient:
     main.app.dependency_overrides.clear()
-    main.app.dependency_overrides[main.get_current_user] = lambda: helper.CurrentUser(
+    main.app.dependency_overrides[helper.get_current_user] = lambda: helper.CurrentUser(
         user_id="test-user",
         email="student@example.test",
     )

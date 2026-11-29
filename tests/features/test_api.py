@@ -6,7 +6,10 @@ from typing import Any
 from fastapi.testclient import TestClient
 import pytest
 
-from backend import main
+from backend.routers import auth as auth_routes
+from backend.routers import chat as chat_routes
+from backend.routers import documents as document_routes
+from backend.routers import study_materials as study_material_routes
 from backend.rag.study_materials import NoStudyContextError, StudyMaterialGenerationError
 from backend.schemas import (
 	Flashcard,
@@ -43,7 +46,7 @@ def test_authenticated_user_can_upload_document(
             "chunk_count": 2,
         }
 
-    monkeypatch.setattr(main, "ingest_user_document", fake_ingest_user_document)
+    monkeypatch.setattr(document_routes, "ingest_user_document", fake_ingest_user_document)
 
     response = authenticated_client.post(
         "/documents/upload",
@@ -69,7 +72,7 @@ def test_document_upload_rejects_anonymous_user(
     monkeypatch: Any,
 ) -> None:
     monkeypatch.setattr(
-        main,
+        document_routes,
         "ingest_user_document",
         lambda **_: pytest.fail("Anonymous uploads must not enter ingestion."),
     )
@@ -87,7 +90,7 @@ def test_document_upload_rejects_unsupported_and_oversized_files(
     monkeypatch: Any,
 ) -> None:
     monkeypatch.setattr(
-        main,
+        document_routes,
         "ingest_user_document",
         lambda **_: pytest.fail("Invalid uploads must not enter ingestion."),
     )
@@ -96,7 +99,7 @@ def test_document_upload_rejects_unsupported_and_oversized_files(
         "/documents/upload",
         files={"file": ("slides.docx", b"content", "application/octet-stream")},
     )
-    monkeypatch.setattr(main, "MAX_USER_DOCUMENT_BYTES", 3)
+    monkeypatch.setattr(document_routes, "MAX_USER_DOCUMENT_BYTES", 3)
     oversized = authenticated_client.post(
         "/documents/upload",
         files={"file": ("lesson.pdf", b"four", "application/pdf")},
@@ -148,8 +151,8 @@ def test_quiz_and_flashcard_endpoints_return_grounded_results(
             sources=[source],
         )
 
-    monkeypatch.setattr(main, "generate_quiz", fake_quiz)
-    monkeypatch.setattr(main, "generate_flashcards", fake_flashcards)
+    monkeypatch.setattr(study_material_routes, "generate_quiz", fake_quiz)
+    monkeypatch.setattr(study_material_routes, "generate_flashcards", fake_flashcards)
 
     quiz = authenticated_client.post(
         "/quizz/",
@@ -185,12 +188,12 @@ def test_study_material_errors_have_explicit_http_statuses(
     monkeypatch: Any,
 ) -> None:
     monkeypatch.setattr(
-        main,
+        study_material_routes,
         "generate_quiz",
         lambda *_: (_ for _ in ()).throw(NoStudyContextError("No matching course chunks.")),
     )
     monkeypatch.setattr(
-        main,
+        study_material_routes,
         "generate_flashcards",
         lambda *_: (_ for _ in ()).throw(
             StudyMaterialGenerationError("The model returned invalid cards.")
@@ -226,7 +229,7 @@ def test_registration_rejects_short_credentials_before_database_access(
     password: str,
 ) -> None:
     monkeypatch.setattr(
-        main,
+        auth_routes,
         "_register_user_or_raise",
         lambda **_: pytest.fail("Invalid registration data must not access the database."),
     )
@@ -243,9 +246,9 @@ def test_user_cannot_read_another_session(
     authenticated_client: TestClient,
     monkeypatch: Any,
 ) -> None:
-    monkeypatch.setattr(main, "_get_sessions_or_raise", lambda **_: [{"session_id": "owned-session"}])
+    monkeypatch.setattr(chat_routes, "_get_sessions_or_raise", lambda **_: [{"session_id": "owned-session"}])
     monkeypatch.setattr(
-        main,
+        chat_routes,
         "_get_messages_or_raise",
         lambda **_: (_ for _ in ()).throw(AssertionError("Unowned session must not be queried.")),
     )
@@ -259,9 +262,9 @@ def test_user_cannot_delete_another_users_session(
     authenticated_client: TestClient,
     monkeypatch: Any,
 ) -> None:
-    monkeypatch.setattr(main, "_get_sessions_or_raise", lambda **_: [{"session_id": "owned-session"}])
+    monkeypatch.setattr(chat_routes, "_get_sessions_or_raise", lambda **_: [{"session_id": "owned-session"}])
     monkeypatch.setattr(
-        main,
+        chat_routes,
         "_delete_session_or_raise",
         lambda **_: pytest.fail("Unowned sessions must not be deleted."),
     )
@@ -276,13 +279,13 @@ def test_user_can_delete_owned_session(
     monkeypatch: Any,
 ) -> None:
     deleted_sessions: list[str] = []
-    monkeypatch.setattr(main, "_get_sessions_or_raise", lambda **_: [{"session_id": "owned-session"}])
+    monkeypatch.setattr(chat_routes, "_get_sessions_or_raise", lambda **_: [{"session_id": "owned-session"}])
     monkeypatch.setattr(
-        main,
+        chat_routes,
         "_delete_session_or_raise",
         lambda *, session_id: deleted_sessions.append(session_id),
     )
-    authenticated_client.cookies.set(main.CHAT_SESSION_COOKIE_NAME, "owned-session")
+    authenticated_client.cookies.set(chat_routes.CHAT_SESSION_COOKIE_NAME, "owned-session")
 
     response = authenticated_client.delete("/chat/session/owned-session")
 
@@ -292,7 +295,7 @@ def test_user_can_delete_owned_session(
         "session_id": "owned-session",
     }
     assert deleted_sessions == ["owned-session"]
-    assert f"{main.CHAT_SESSION_COOKIE_NAME}=" in response.headers["set-cookie"]
+    assert f"{chat_routes.CHAT_SESSION_COOKIE_NAME}=" in response.headers["set-cookie"]
     assert "max-age=0" in response.headers["set-cookie"].lower()
 
 
@@ -312,16 +315,16 @@ def test_chat_endpoint_streams_and_persists_response(
             yield "Mean is "
             yield "the average. [1]"
 
-    monkeypatch.setattr(main, "_resolve_or_create_session_id", lambda **_: "session-1")
-    monkeypatch.setattr(main, "_get_session_message_count", lambda **_: 0)
+    monkeypatch.setattr(chat_routes, "_resolve_or_create_session_id", lambda **_: "session-1")
+    monkeypatch.setattr(chat_routes, "_get_session_message_count", lambda **_: 0)
     monkeypatch.setattr(
-        main,
+        chat_routes,
         "_store_message_or_raise",
         lambda *, content, role, **_: stored_messages.append((role, content)),
     )
-    monkeypatch.setattr(main, "_set_session_title_after_response", lambda **_: "Mean")
+    monkeypatch.setattr(chat_routes, "_set_session_title_after_response", lambda **_: "Mean")
     monkeypatch.setattr(
-        main,
+        chat_routes,
         "compile_prompt_with_orchestrator",
         lambda **_: {
             "status": "ok",
@@ -332,8 +335,8 @@ def test_chat_endpoint_streams_and_persists_response(
             "conversation_memory": None,
         },
     )
-    monkeypatch.setattr(main, "build_generation_chain", lambda _: GenerationChain())
-    monkeypatch.setattr(main, "get_langfuse_handler", lambda: langfuse_handler)
+    monkeypatch.setattr(chat_routes, "build_generation_chain", lambda _: GenerationChain())
+    monkeypatch.setattr(chat_routes, "get_langfuse_handler", lambda: langfuse_handler)
 
     response = authenticated_client.post("/ask/stream", json={"prompt": "What is the mean?"})
     events = [
@@ -361,9 +364,9 @@ def test_authentication_endpoints_return_bearer_tokens(
     api_client: TestClient,
     monkeypatch: Any,
 ) -> None:
-    monkeypatch.setattr(main, "_register_user_or_raise", lambda **_: "registered-user")
-    monkeypatch.setattr(main, "_verify_login_or_raise", lambda **_: "registered-user")
-    monkeypatch.setattr(main, "_create_access_token", lambda **_: "signed-test-token")
+    monkeypatch.setattr(auth_routes, "_register_user_or_raise", lambda **_: "registered-user")
+    monkeypatch.setattr(auth_routes, "_verify_login_or_raise", lambda **_: "registered-user")
+    monkeypatch.setattr(auth_routes, "_create_access_token", lambda **_: "signed-test-token")
 
     registered = api_client.post(
         "/auth/register",
@@ -391,14 +394,14 @@ def test_session_routes_return_only_the_current_users_sessions(
     authenticated_client: TestClient,
     monkeypatch: Any,
 ) -> None:
-    monkeypatch.setattr(main, "_create_session_or_raise", lambda **_: "new-session")
+    monkeypatch.setattr(chat_routes, "_create_session_or_raise", lambda **_: "new-session")
     monkeypatch.setattr(
-        main,
+        chat_routes,
         "_get_sessions_or_raise",
         lambda **_: [{"session_id": "owned-session", "title": "Statistics"}],
     )
     monkeypatch.setattr(
-        main,
+        chat_routes,
         "_get_messages_or_raise",
         lambda **_: [{"content": "hello", "role": "user"}],
     )
@@ -418,21 +421,21 @@ def test_stream_endpoint_handles_guard_stop_without_calling_generation(
     monkeypatch: Any,
 ) -> None:
     saved_messages: list[tuple[str, str]] = []
-    monkeypatch.setattr(main, "_resolve_or_create_session_id", lambda **_: "session-guarded")
-    monkeypatch.setattr(main, "_get_session_message_count", lambda **_: 0)
+    monkeypatch.setattr(chat_routes, "_resolve_or_create_session_id", lambda **_: "session-guarded")
+    monkeypatch.setattr(chat_routes, "_get_session_message_count", lambda **_: 0)
     monkeypatch.setattr(
-        main,
+        chat_routes,
         "_store_message_or_raise",
         lambda *, content, role, **_: saved_messages.append((role, content)),
     )
-    monkeypatch.setattr(main, "_set_session_title_after_response", lambda **_: None)
+    monkeypatch.setattr(chat_routes, "_set_session_title_after_response", lambda **_: None)
     monkeypatch.setattr(
-        main,
+        chat_routes,
         "compile_prompt_with_orchestrator",
         lambda **_: {"status": "stop", "message": "Please narrow the question."},
     )
     monkeypatch.setattr(
-        main,
+        chat_routes,
         "build_generation_chain",
         lambda *_: (_ for _ in ()).throw(AssertionError("Stopped requests must not generate.")),
     )
